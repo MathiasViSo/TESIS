@@ -13,6 +13,7 @@ class AnalisisResult {
   final String nivelRiesgo;
   final String motivo;
   final Map<String, double> desgloseUi;
+  final Map<String, dynamic>? metadatosOcultos; // <--- NUEVA VARIABLE FORENSE
 
   AnalisisResult({
     required this.nombreArchivo,
@@ -22,11 +23,11 @@ class AnalisisResult {
     required this.nivelRiesgo,
     required this.motivo,
     required this.desgloseUi,
+    this.metadatosOcultos, // <--- NUEVA VARIABLE
   });
 
   factory AnalisisResult.fromJson(Map<String, dynamic> json) {
     // --- EL ESCUDO FORENSE ---
-    // Si el backend colapsó y mandó un error directo sin la carpeta 'analisis'
     if (json.containsKey('error') && !json.containsKey('analisis')) {
       return AnalisisResult(
         nombreArchivo: json['nombre_archivo'] ?? 'Evidencia corrupta',
@@ -36,11 +37,11 @@ class AnalisisResult {
         nivelRiesgo: 'ERROR',
         motivo: json['error'].toString(),
         desgloseUi: {},
+        metadatosOcultos: null,
       );
     }
 
     // --- FLUJO NORMAL SEGURO ---
-    // Usamos "??" para que si 'analisis' no existe, cree un mapa vacío en lugar de ser Null
     final analisis = json['analisis'] as Map<String, dynamic>? ?? {};
 
     final Map<String, double> desgloseMap = {};
@@ -59,6 +60,10 @@ class AnalisisResult {
       nivelRiesgo: analisis['nivel_riesgo'] ?? 'ERROR',
       motivo: analisis['motivo'] ?? 'Error no especificado',
       desgloseUi: desgloseMap,
+      // <--- ATRAPAMOS LOS METADATOS OCULTOS DESDE PYTHON
+      metadatosOcultos: json['metadatos_ocultos'] != null
+          ? Map<String, dynamic>.from(json['metadatos_ocultos'])
+          : null,
     );
   }
 }
@@ -95,7 +100,6 @@ class RiskBadge extends StatelessWidget {
     }
 
     return Container(
-      // CORRECCIÓN APLICADA: vertical en lugar de py
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
         color: color.withOpacity(0.15),
@@ -284,17 +288,75 @@ class TechInfoCard extends StatelessWidget {
 }
 
 // ============================================================
-// 3. PANTALLA PRINCIPAL DE ENSAMBLADO FINAL (SIN DEMO)
+// 3. PANTALLA PRINCIPAL DE ENSAMBLADO FINAL
 // ============================================================
 class AnalisisResultadoPage extends StatelessWidget {
   final AnalisisResult resultadoReal;
-  final String rutaArchivo; // <-- NUEVA VARIABLE PARA LA PREVISUALIZACIÓN
+  final String rutaArchivo;
 
   const AnalisisResultadoPage({
     super.key,
     required this.resultadoReal,
     required this.rutaArchivo
   });
+
+  // --- LÓGICA DEL PANEL DESLIZANTE DE METADATOS ---
+  void _mostrarMetadatos(BuildContext context, Map<String, dynamic> metadatos) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1A1A27), // Adaptado a tu paleta oscura
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25.0)),
+      ),
+      builder: (BuildContext context) {
+        return Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.manage_search, color: Colors.cyanAccent, size: 28),
+                  SizedBox(width: 10),
+                  Text("Datos Forenses Crudos", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+                ],
+              ),
+              const Divider(color: Colors.white24, height: 30),
+              Expanded(
+                child: metadatos.isEmpty || metadatos.containsKey('aviso')
+                    ? Center(
+                    child: Text(
+                        metadatos['aviso'] ?? "No se encontraron metadatos extraíbles.",
+                        style: const TextStyle(color: Colors.white54, fontStyle: FontStyle.italic)
+                    )
+                )
+                    : ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: metadatos.length,
+                  itemBuilder: (context, index) {
+                    String clave = metadatos.keys.elementAt(index);
+                    String valor = metadatos[clave].toString();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 15.0),
+                      child: RichText(
+                        text: TextSpan(
+                          children: [
+                            TextSpan(text: "$clave:\n", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.cyanAccent, fontSize: 13)),
+                            TextSpan(text: valor, style: const TextStyle(color: Colors.white70, fontSize: 13, fontFamily: 'monospace')),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   // --- WIDGET FORENSE DE PREVISUALIZACIÓN ---
   Widget _buildPreviewEvidencia() {
@@ -319,7 +381,6 @@ class AnalisisResultadoPage extends StatelessWidget {
               style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.5),
             ),
           ),
-          // Decidimos qué mostrar según el tipo de archivo
           if (resultadoReal.tipoEvidencia == 'IMAGEN')
             Image.file(
               File(rutaArchivo),
@@ -450,7 +511,32 @@ class AnalisisResultadoPage extends StatelessWidget {
               child: TechInfoCard(result: resultadoReal),
             ),
 
-            const SizedBox(height: 40),
+            // ==========================================
+            // ZONA 5: EL BOTÓN DE METADATOS (MÓDULO NUEVO)
+            // ==========================================
+            if (resultadoReal.metadatosOcultos != null && resultadoReal.metadatosOcultos!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () => _mostrarMetadatos(context, resultadoReal.metadatosOcultos!),
+                    icon: const Icon(Icons.code, color: Colors.cyanAccent),
+                    label: const Text(
+                        "Explorar Metadatos en Crudo",
+                        style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF1E1E2C), // Combina con el TechInfoCard
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                      side: const BorderSide(color: Colors.cyanAccent, width: 1.5),
+                    ),
+                  ),
+                ),
+              ),
+
+            const SizedBox(height: 50),
           ],
         ),
       ),

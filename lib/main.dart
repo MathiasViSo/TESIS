@@ -1,23 +1,37 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'screens/dashboard_screen.dart'; // Asegúrate de que esta ruta coincida con tu carpeta
+import 'screens/dashboard_screen.dart'; // Ajusta la ruta a tu Dashboard
+import 'screens/onboarding_screen.dart'; // Importa la nueva pantalla
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await MobileAds.instance.initialize();
+  MobileAds.instance.initialize();
 
-  runApp(MaterialApp(
-    title: 'ForensIA',
-    home: ForensiaDashboard(), // <--- LISTO: Sin la palabra 'const'
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: Colors.cyan,
+  // Verificamos si es la primera vez que abre la app
+  final prefs = await SharedPreferences.getInstance();
+  final bool vistoTutorial = prefs.getBool('visto_tutorial') ?? false;
+
+  runApp(ForensiaApp(vistoTutorial: vistoTutorial));
+}
+
+class ForensiaApp extends StatelessWidget {
+  final bool vistoTutorial;
+
+  const ForensiaApp({super.key, required this.vistoTutorial});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'ForensIA',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
         brightness: Brightness.dark,
-        surface: const Color(0xFF1E1E24),
+        primarySwatch: Colors.cyan,
+        scaffoldBackgroundColor: const Color(0xFF121212), // Fondo oscuro
       ),
-      fontFamily: 'Roboto',
-    ),
-    debugShowCheckedModeBanner: false,
-  ));
+      // Si ya vio el tutorial, va al Dashboard; si no, al Onboarding
+      home: vistoTutorial ? const ForensiaDashboard() : const OnboardingScreen(),
+    );
+  }
 }
